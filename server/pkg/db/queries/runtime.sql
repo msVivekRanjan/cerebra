@@ -113,6 +113,15 @@ SET visibility = @visibility, updated_at = now()
 WHERE id = @id
 RETURNING *;
 
+-- name: UpdateAgentRuntimeTierModelMap :one
+-- Sets or clears a runtime's intelligent-routing tier→model map (cerebra).
+-- The handler validates keys ('simple'/'standard'/'heavy') and non-empty
+-- model values before persisting; an empty object '{}' disables routing.
+UPDATE agent_runtime
+SET tier_model_map = @tier_model_map, updated_at = now()
+WHERE id = @id
+RETURNING *;
+
 -- name: UpdateAgentRuntimeCustomName :one
 -- Sets or clears a runtime's user-facing custom name (MUL-4217). custom_name
 -- overrides the daemon-proposed `name` for display; passing NULL reverts to
@@ -541,3 +550,18 @@ SELECT count(*) FROM (
     )
   LIMIT @max_rows::int
 ) AS blocked_runtimes;
+
+-- name: GetRuntimeTierModelMap :one
+-- Intelligent model routing (cerebra): one runtime's tier-to-model routing
+-- table. Empty JSONB object means "no routing configured" and callers fall
+-- back to the agent's existing model selection.
+SELECT tier_model_map
+FROM agent_runtime
+WHERE id = @id::uuid;
+
+-- name: GetAllRuntimeTierModelMaps :many
+-- Every runtime's tier-to-model map with its identity. Feeds the router's
+-- cross-runtime fallback scan at claim time; runtimes with an empty map are
+-- harmless here and simply never yield a candidate.
+SELECT id AS runtime_id, tier_model_map
+FROM agent_runtime;

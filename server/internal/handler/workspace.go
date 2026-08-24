@@ -1306,6 +1306,13 @@ func (h *Handler) DeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 			run:  func() error { return qtx.DeleteWorkspaceAgents(ctx, requester.WorkspaceID) },
 		},
 		{
+			// Intelligent model routing (cerebra): the unavailability table has
+			// no workspace_id, so its marks are swept through the runtimes that
+			// own them — strictly before those runtime rows are deleted.
+			name: "delete model unavailability marks",
+			run:  func() error { return qtx.DeleteWorkspaceCerebraModelUnavailability(ctx, requester.WorkspaceID) },
+		},
+		{
 			name: "delete runtimes and projects",
 			run:  func() error { return qtx.DeleteWorkspaceRuntimesAndProjects(ctx, requester.WorkspaceID) },
 		},

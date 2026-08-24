@@ -96,6 +96,7 @@ type AgentRuntime struct {
 	Visibility     string             `json:"visibility"`
 	ProfileID      pgtype.UUID        `json:"profile_id"`
 	CustomName     pgtype.Text        `json:"custom_name"`
+	TierModelMap   []byte             `json:"tier_model_map"`
 }
 
 type AgentSkill struct {
@@ -308,6 +309,14 @@ type AutopilotTrigger struct {
 	PublishedByID pgtype.UUID `json:"published_by_id"`
 }
 
+type CerebraModelUnavailability struct {
+	ID         pgtype.UUID        `json:"id"`
+	RuntimeID  pgtype.UUID        `json:"runtime_id"`
+	Model      string             `json:"model"`
+	MarkedAt   pgtype.Timestamptz `json:"marked_at"`
+	TtlSeconds int32              `json:"ttl_seconds"`
+}
+
 type ChannelBindingToken struct {
 	TokenHash      string             `json:"token_hash"`
 	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
@@ -457,6 +466,7 @@ type ChatSession struct {
 	IsAgentIntro bool               `json:"is_agent_intro"`
 	PinnedAt     pgtype.Timestamptz `json:"pinned_at"`
 	ProjectID    pgtype.UUID        `json:"project_id"`
+	SessionModel pgtype.Text        `json:"session_model"`
 }
 
 type ClientUsageDaily struct {
@@ -725,6 +735,7 @@ type Issue struct {
 	Properties         []byte             `json:"properties"`
 	Revision           int64              `json:"revision"`
 	LastActivityAt     pgtype.Timestamptz `json:"last_activity_at"`
+	SessionModel       pgtype.Text        `json:"session_model"`
 }
 
 type IssueDependency struct {

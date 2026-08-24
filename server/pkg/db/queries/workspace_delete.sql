@@ -671,3 +671,12 @@ deleted_share_links AS (
 )
 DELETE FROM workspace_invitation
 WHERE workspace_invitation.workspace_id = $1;
+
+-- name: DeleteWorkspaceCerebraModelUnavailability :exec
+-- Intelligent model routing (cerebra): the unavailability table carries no
+-- workspace_id (and no FK, per house rule), so marks are swept through their
+-- owning runtimes. Must run before DeleteWorkspaceRuntimesAndProjects.
+DELETE FROM cerebra_model_unavailability
+WHERE runtime_id IN (
+    SELECT id FROM agent_runtime WHERE agent_runtime.workspace_id = $1
+);

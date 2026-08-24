@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/cerebra"
 	"github.com/multica-ai/multica/server/internal/util"
 	"github.com/multica-ai/multica/server/pkg/agent"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -42,10 +43,15 @@ type AgentRuntimeResponse struct {
 	Visibility string `json:"visibility"`
 	// ProfileID is set when this runtime is an instance of a custom
 	// runtime_profile (MUL-3284); null for built-in runtimes.
-	ProfileID  *string `json:"profile_id"`
-	LastSeenAt *string `json:"last_seen_at"`
-	CreatedAt  string  `json:"created_at"`
-	UpdatedAt  string  `json:"updated_at"`
+	ProfileID *string `json:"profile_id"`
+	// TierModelMap is the runtime's intelligent-routing map from task
+	// complexity tier ("simple"/"standard"/"heavy") to model ID (cerebra).
+	// An empty object means routing is off — tasks use the runtime's
+	// configured model.
+	TierModelMap any     `json:"tier_model_map"`
+	LastSeenAt   *string `json:"last_seen_at"`
+	CreatedAt    string  `json:"created_at"`
+	UpdatedAt    string  `json:"updated_at"`
 }
 
 func runtimeToResponse(rt db.AgentRuntime) AgentRuntimeResponse {
@@ -55,6 +61,14 @@ func runtimeToResponse(rt db.AgentRuntime) AgentRuntimeResponse {
 	}
 	if metadata == nil {
 		metadata = map[string]any{}
+	}
+
+	var tierModelMap any
+	if len(rt.TierModelMap) > 0 {
+		json.Unmarshal(rt.TierModelMap, &tierModelMap)
+	}
+	if tierModelMap == nil {
+		tierModelMap = map[string]any{}
 	}
 
 	return AgentRuntimeResponse{
@@ -72,6 +86,7 @@ func runtimeToResponse(rt db.AgentRuntime) AgentRuntimeResponse {
 		OwnerID:      uuidToPtr(rt.OwnerID),
 		Visibility:   rt.Visibility,
 		ProfileID:    uuidToPtr(rt.ProfileID),
+		TierModelMap: tierModelMap,
 		LastSeenAt:   timestampToPtr(rt.LastSeenAt),
 		CreatedAt:    timestampToString(rt.CreatedAt),
 		UpdatedAt:    timestampToString(rt.UpdatedAt),
@@ -512,6 +527,13 @@ type UpdateAgentRuntimeRequest struct {
 	// runtime per provider) instead of just this one. Ignored when the
 	// runtime has no daemon_id.
 	ApplyToMachine bool `json:"apply_to_machine,omitempty"`
+	// TierModelMap sets or clears this runtime's intelligent-routing map
+	// from task complexity tier to model ID (cerebra). Keys must be
+	// "simple", "standard" or "heavy"; values are non-empty model IDs.
+	// An empty object clears the map, so tasks on this runtime always use
+	// its configured model. Omitted leaves the map unchanged. Owner /
+	// workspace admin only (same gate as the rest of this request).
+	TierModelMap *map[string]string `json:"tier_model_map,omitempty"`
 }
 
 // maxRuntimeCustomNameLen caps a runtime's custom name. Default names are
@@ -586,6 +608,13 @@ func (h *Handler) UpdateAgentRuntime(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if req.TierModelMap != nil {
+		if err := validateTierModelMap(*req.TierModelMap); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
 	changed := false
 
 	if needVisibility {
@@ -651,6 +680,29 @@ func (h *Handler) UpdateAgentRuntime(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if req.TierModelMap != nil {
+		// An empty map stores '{}' — routing off for this runtime. The
+		// handler validated keys/values above; json.Marshal of a validated
+		// map[string]string cannot fail.
+		raw, err := json.Marshal(*req.TierModelMap)
+		if err != nil {
+			slog.Error("marshal tier_model_map failed", "error", err, "runtime_id", runtimeID)
+			writeError(w, http.StatusInternalServerError, "failed to update runtime")
+			return
+		}
+		updated, err := h.Queries.UpdateAgentRuntimeTierModelMap(r.Context(), db.UpdateAgentRuntimeTierModelMapParams{
+			ID:           runtimeUUID,
+			TierModelMap: raw,
+		})
+		if err != nil {
+			slog.Error("UpdateAgentRuntimeTierModelMap failed", "error", err, "runtime_id", runtimeID)
+			writeError(w, http.StatusInternalServerError, "failed to update runtime")
+			return
+		}
+		rt = updated
+		changed = true
+	}
+
 	if changed {
 		// Notify connected clients that runtime metadata changed so the
 		// list/detail pages refresh — matches the pattern used by
@@ -668,6 +720,22 @@ func canEditRuntime(member db.Member, rt db.AgentRuntime) bool {
 		return true
 	}
 	return rt.OwnerID.Valid && uuidToString(rt.OwnerID) == uuidToString(member.UserID)
+}
+
+// validateTierModelMap checks a client-supplied tier→model routing map
+// (cerebra) before any mutation: every key must name a complexity tier and
+// every value a non-empty model ID. An empty map is legal — it clears
+// routing for the runtime.
+func validateTierModelMap(m map[string]string) error {
+	for tier, model := range m {
+		if _, ok := cerebra.ParseTier(tier); !ok {
+			return fmt.Errorf("tier_model_map: unknown tier %q (want 'simple', 'standard' or 'heavy')", tier)
+		}
+		if strings.TrimSpace(model) == "" {
+			return fmt.Errorf("tier_model_map: tier %q has an empty model ID", tier)
+		}
+	}
+	return nil
 }
 
 func (h *Handler) runtimeHasLiveProfile(ctx context.Context, rt db.AgentRuntime) (bool, error) {

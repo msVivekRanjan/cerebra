@@ -313,6 +313,12 @@ type Handler struct {
 	// the install path runs without a socket.
 	WecomCredentialProbe wecom.CredentialProbe
 
+	// cerebra holds the intelligent-model-routing stack (availability cache,
+	// tier router, log scanner). Eagerly built in New; hand-constructed test
+	// Handlers build it lazily off Queries via cerebraRouting(). Nil (no
+	// Queries) disables routing entirely.
+	cerebra *CerebraRouting
+
 	// TelegramInstall owns the Telegram bot install lifecycle (register a
 	// pasted BotFather token / list / revoke) and the at-rest encryption of
 	// each bot's token. Nil unless MULTICA_TELEGRAM_SECRET_KEY is set.
@@ -427,6 +433,7 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 	// backs auto-titling. A deployment with no MULTICA_LLM_* configuration gets
 	// a disabled client, which turns the feature off rather than failing.
 	taskSvc.QuickActions = llmClient
+
 	h := &Handler{
 		Queries:                      queries,
 		DB:                           executor,
@@ -461,6 +468,13 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 		}),
 		LLM: llmClient,
 		cfg: cfg,
+	}
+	// Intelligent model routing (cerebra): shared availability cache + tier
+	// router for the claim/terminal-task handlers. Hydrates still-active
+	// unavailability marks from the DB so a server restart does not forget
+	// quota-exhausted models until the TTL lapses.
+	if queries != nil {
+		h.cerebra = newCerebraRouting(queries)
 	}
 	h.WebhookDeliveryWorker = NewWebhookDeliveryWorker(h)
 

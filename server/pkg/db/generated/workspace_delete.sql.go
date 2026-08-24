@@ -166,6 +166,21 @@ func (q *Queries) DeleteWorkspaceAutopilots(ctx context.Context, workspaceID pgt
 	return err
 }
 
+const deleteWorkspaceCerebraModelUnavailability = `-- name: DeleteWorkspaceCerebraModelUnavailability :exec
+DELETE FROM cerebra_model_unavailability
+WHERE runtime_id IN (
+    SELECT id FROM agent_runtime WHERE agent_runtime.workspace_id = $1
+)
+`
+
+// Intelligent model routing (cerebra): the unavailability table carries no
+// workspace_id (and no FK, per house rule), so marks are swept through their
+// owning runtimes. Must run before DeleteWorkspaceRuntimesAndProjects.
+func (q *Queries) DeleteWorkspaceCerebraModelUnavailability(ctx context.Context, workspaceID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteWorkspaceCerebraModelUnavailability, workspaceID)
+	return err
+}
+
 const deleteWorkspaceChatMessages = `-- name: DeleteWorkspaceChatMessages :exec
 DELETE FROM chat_message
 WHERE chat_session_id IN (

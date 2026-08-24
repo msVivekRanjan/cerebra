@@ -1484,3 +1484,17 @@ WHERE workspace_id = $1
   AND status = 'active'
 ORDER BY created_at ASC
 LIMIT 1;
+
+-- name: GetChatSessionModel :one
+-- Intelligent model routing (cerebra): the model this chat conversation last
+-- ran on, for session affinity. NULL means no affinity yet.
+SELECT session_model
+FROM chat_session
+WHERE id = @id::uuid;
+
+-- name: SetChatSessionModel :exec
+-- Records or clears (empty string becomes NULL) the chat session's model.
+UPDATE chat_session
+SET session_model = NULLIF(@model::text, ''),
+    updated_at = now()
+WHERE id = @id::uuid;

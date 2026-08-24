@@ -1,0 +1,11 @@
+-- Intelligent model routing (cerebra), step 1.
+--
+-- tier_model_map holds the per-runtime mapping from complexity tier
+-- (simple | standard | heavy) to the model ID that tier should run on:
+--   {"simple": "...", "standard": "...", "heavy": "..."}
+--
+-- Stored on agent_runtime so each runtime can carry its own routing
+-- table; the cerebra router reads it at claim time. Empty object means
+-- "no routing configured" and the router falls back to the agent's
+-- existing model selection.
+ALTER TABLE agent_runtime ADD COLUMN IF NOT EXISTS tier_model_map JSONB NOT NULL DEFAULT '{}';

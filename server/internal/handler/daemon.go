@@ -867,6 +867,12 @@ func (h *Handler) mergeLegacyRuntime(ctx context.Context, newRuntimeID, oldRunti
 	}); err != nil {
 		return fmt.Errorf("record legacy daemon_id: %w", err)
 	}
+	// Sweep this runtime's model-unavailability marks with it — dependent
+	// cleanup is application-owned (no FK by house rule), and inside the
+	// transaction a failed statement rolls the whole merge back anyway.
+	if err := qtx.DeleteCerebraModelUnavailabilityByRuntime(ctx, oldRuntimeID); err != nil {
+		return fmt.Errorf("delete old runtime unavailability marks: %w", err)
+	}
 	if err := qtx.DeleteAgentRuntime(ctx, oldRuntimeID); err != nil {
 		return fmt.Errorf("delete old runtime: %w", err)
 	}
@@ -2057,6 +2063,11 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		RuntimeConfig:         runtimeConfig,
 		DisabledRuntimeSkills: disabledRuntimeSkillsFor(agent.DisabledRuntimeSkills, runtimeID, runtime.Provider),
 	}
+	// Intelligent model routing (cerebra): score the task, honour session
+	// affinity, and map the tier through this runtime's tier_model_map —
+	// overwriting resp.Agent.Model only when a routed selection exists.
+	// Best-effort; failures keep the agent's configured model.
+	h.applyModelRouting(r, task, runtime, &resp)
 	// System agents carry a product-owned instruction layer that ships with
 	// this binary instead of being copied into their row at creation. That
 	// is what makes it hot-updatable: editing the embedded file and
@@ -3721,6 +3732,11 @@ func (h *Handler) CompleteTask(w http.ResponseWriter, r *http.Request) {
 
 	h.emitIssueExecutedOnFirstCompletion(r, task)
 
+	// Intelligent model routing (cerebra): scan the captured run output for
+	// provider quota-exhaustion signals and mark the (runtime, model) pair
+	// unavailable so later claims route around it until the TTL lapses.
+	h.observeTaskQuotaSignals(r, task, req.Output)
+
 	// MUL-4195: guarantee at-least-once processing. If a member posted a
 	// deliberate comment while this run was executing (or one was merged into
 	// it after its context was built), schedule a single follow-up so the
@@ -4417,6 +4433,11 @@ func (h *Handler) failTask(w http.ResponseWriter, r *http.Request, taskID, works
 		return
 	}
 	h.TaskService.NotifyTaskFinished(*task)
+
+	// Intelligent model routing (cerebra): a failed run is the likeliest
+	// carrier of quota-exhaustion signals; scan the provider error text and
+	// mark the (runtime, model) pair unavailable when one fired.
+	h.observeTaskQuotaSignals(r, task, req.Error)
 
 	// Best-effort revoke of the mat_ task token minted at claim. Same
 	// rationale as CompleteTask — eager deletion shrinks the post-

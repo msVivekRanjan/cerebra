@@ -504,3 +504,17 @@ UPDATE issue
 SET first_executed_at = now()
 WHERE id = $1 AND first_executed_at IS NULL
 RETURNING id, workspace_id, creator_type, creator_id, first_executed_at;
+
+-- name: GetIssueSessionModel :one
+-- Intelligent model routing (cerebra): the model this issue's task thread
+-- last ran on, for session affinity. NULL means no affinity yet.
+SELECT session_model
+FROM issue
+WHERE id = @id::uuid;
+
+-- name: SetIssueSessionModel :exec
+-- Records or clears (empty string becomes NULL) the issue's session model.
+UPDATE issue
+SET session_model = NULLIF(@model::text, ''),
+    updated_at = now()
+WHERE id = @id::uuid;

@@ -109,3 +109,14 @@ func sleepWithContextOrWakeup(ctx context.Context, d time.Duration, wakeups <-ch
 		return nil
 	}
 }
+
+// claimedTaskModel returns the model the server selected for this task at
+// claim time (AgentData.Model, possibly overridden by the cerebra model
+// router), or "" when the task carries no agent/model. Empty lets every
+// consumer fall back to the agent's own configuration.
+func claimedTaskModel(task Task) string {
+	if task.Agent == nil {
+		return ""
+	}
+	return task.Agent.Model
+}

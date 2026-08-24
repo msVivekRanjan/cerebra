@@ -6893,14 +6893,19 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			// The canonical path the lock was taken on. Handing Reuse the raw
 			// PriorWorkDir instead would re-resolve it, so the directory we
 			// locked and the directory we use could differ.
-			WorkDir:               priorWorkDir,
-			Provider:              provider,
-			CodexVersion:          codexVersion,
-			ResumeSessionID:       task.PriorSessionID,
-			OpenclawBin:           openclawBin,
-			McpConfig:             effectiveMcpConfig,
-			CursorMcpAuthSource:   cursorMcpAuthSource,
-			OpenclawGateway:       openclawGateway,
+			WorkDir:             priorWorkDir,
+			Provider:            provider,
+			CodexVersion:        codexVersion,
+			ResumeSessionID:     task.PriorSessionID,
+			OpenclawBin:         openclawBin,
+			McpConfig:           effectiveMcpConfig,
+			CursorMcpAuthSource: cursorMcpAuthSource,
+			OpenclawGateway:     openclawGateway,
+			// The server's model router may have overridden the agent's
+			// configured model at claim time; carry it into the reused
+			// task's OpenClaw wrapper refresh so this run uses the routed
+			// model rather than whatever the prior run pinned.
+			Model:                 claimedTaskModel(task),
 			HermesSourceHome:      hermesSourceHome,
 			HermesSourceMustExist: hermesSourceMustExist,
 			HermesEnv:             hermesEnv,
@@ -6942,13 +6947,17 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			AgentName:      agentName,
 			// This run already holds the claim (envClaim above) and the reset
 			// it implies; preparation must not try to take it again.
-			EnvRootPreclaimed:     true,
-			Provider:              provider,
-			CodexVersion:          codexVersion,
-			OpenclawBin:           openclawBin,
-			McpConfig:             effectiveMcpConfig,
-			CursorMcpAuthSource:   cursorMcpAuthSource,
-			OpenclawGateway:       openclawGateway,
+			EnvRootPreclaimed:   true,
+			Provider:            provider,
+			CodexVersion:        codexVersion,
+			OpenclawBin:         openclawBin,
+			McpConfig:           effectiveMcpConfig,
+			CursorMcpAuthSource: cursorMcpAuthSource,
+			OpenclawGateway:     openclawGateway,
+			// The server's model router may have overridden the agent's
+			// configured model at claim time; carry it into the per-task
+			// OpenClaw wrapper so the routed model is what actually runs.
+			Model:                 claimedTaskModel(task),
 			HermesSourceHome:      hermesSourceHome,
 			HermesSourceMustExist: hermesSourceMustExist,
 			HermesEnv:             hermesEnv,

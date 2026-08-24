@@ -204,6 +204,11 @@ type OpenclawConfigPrep struct {
 	// reading the generated file and reverse-engineering the daemon. Paths
 	// and booleans are logged; config contents never are.
 	Logger *slog.Logger
+	// Model pins agents.defaults.model inside the per-task wrapper so the
+	// server's intelligent model router (cerebra) can override whichever
+	// model the user's global config would otherwise pick for this run.
+	// Empty means "do not touch the user's model selection".
+	Model string
 }
 
 // OpenclawGatewayPin describes the Gateway endpoint a per-task openclaw
@@ -395,7 +400,7 @@ func prepareOpenclawConfig(envRoot, workDir string, opts OpenclawConfigPrep) (Op
 		}
 	}
 
-	cfg := buildPerTaskOpenclawConfig(activePath, exists, snapshotPath, resolvedList, agentsFromRegistry, workDir, managedMcp, hasManagedMcp, opts.Gateway)
+	cfg := buildPerTaskOpenclawConfig(activePath, exists, snapshotPath, resolvedList, agentsFromRegistry, workDir, managedMcp, hasManagedMcp, opts.Gateway, opts.Model)
 
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
@@ -512,9 +517,20 @@ func discoverOpenclawConfig(bin string, timeout time.Duration, opts OpenclawConf
 // snapshot $include has already dropped the user's `mcp` block, the
 // resulting view of `mcp.servers` is exactly the managed set — including
 // `{}` for "admin saved no servers" (mirrors `hasManagedCodexMcpConfig`).
-func buildPerTaskOpenclawConfig(activePath string, exists bool, snapshotPath string, resolvedList []any, agentsFromRegistry bool, workDir string, managedMcp map[string]any, hasManagedMcp bool, gateway OpenclawGatewayPin) map[string]any {
+//
+// model, when non-empty, pins `agents.defaults.model` on the wrapper so
+// this single task runs on the model the server's router selected.
+// OpenClaw deep-merges sibling keys after the $include, so the pin wins
+// over the user's global `agents.defaults.model` for exactly this run —
+// per-agent models in `agents.list[]` still take precedence upstream,
+// which is deliberate: an explicit per-agent choice is more specific than
+// a routing hint. Empty leaves the user's selection untouched.
+func buildPerTaskOpenclawConfig(activePath string, exists bool, snapshotPath string, resolvedList []any, agentsFromRegistry bool, workDir string, managedMcp map[string]any, hasManagedMcp bool, gateway OpenclawGatewayPin, model string) map[string]any {
 	agents := map[string]any{
 		"defaults": map[string]any{"workspace": workDir},
+	}
+	if model != "" {
+		agents["defaults"].(map[string]any)["model"] = model
 	}
 	// Only write per-agent overrides back to the wrapper when they came from
 	// the config-schema `agents.list` path (pre-2026.6). A registry-sourced

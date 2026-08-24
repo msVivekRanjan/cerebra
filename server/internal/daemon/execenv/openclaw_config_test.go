@@ -1400,7 +1400,7 @@ func TestBuildPerTaskOpenclawConfigOmitsGatewayWhenZero(t *testing.T) {
 
 	cfg := buildPerTaskOpenclawConfig(
 		"", false, "", nil, false, "/workdir", nil, false,
-		OpenclawGatewayPin{},
+		OpenclawGatewayPin{}, "",
 	)
 	if _, present := cfg["gateway"]; present {
 		t.Errorf("zero gateway must not emit a gateway block, got %v", cfg["gateway"])
@@ -1418,7 +1418,7 @@ func TestBuildPerTaskOpenclawConfigWritesGatewayBlock(t *testing.T) {
 	}
 	cfg := buildPerTaskOpenclawConfig(
 		"", false, "", nil, false, "/workdir", nil, false,
-		pin,
+		pin, "",
 	)
 
 	gw, ok := cfg["gateway"].(map[string]any)
@@ -1457,7 +1457,7 @@ func TestBuildPerTaskOpenclawConfigPartialGatewayOmitsZeroFields(t *testing.T) {
 	// would override the user's value with junk.
 	cfg := buildPerTaskOpenclawConfig(
 		"", false, "", nil, false, "/workdir", nil, false,
-		OpenclawGatewayPin{Host: "gw.internal", Port: 18789},
+		OpenclawGatewayPin{Host: "gw.internal", Port: 18789}, "",
 	)
 	gw := cfg["gateway"].(map[string]any)
 	if _, present := gw["auth"]; present {
@@ -1465,6 +1465,45 @@ func TestBuildPerTaskOpenclawConfigPartialGatewayOmitsZeroFields(t *testing.T) {
 	}
 	if _, present := gw["tls"]; present {
 		t.Errorf("tls field must be omitted when false, got %v", gw["tls"])
+	}
+}
+
+// ── Model pinning (cerebra intelligent model routing) ──
+//
+// When the server's model router selects a model for the task, the wrapper
+// pins it as agents.defaults.model so this run uses it instead of whatever
+// the user's global config would pick. An empty model must leave the
+// defaults untouched.
+
+func TestBuildPerTaskOpenclawConfigPinsModel(t *testing.T) {
+	t.Parallel()
+
+	cfg := buildPerTaskOpenclawConfig(
+		"", false, "", nil, false, "/workdir", nil, false,
+		OpenclawGatewayPin{}, "routed-model-id",
+	)
+	defaults, ok := cfg["agents"].(map[string]any)["defaults"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected agents.defaults map, got %v", cfg["agents"])
+	}
+	if defaults["model"] != "routed-model-id" {
+		t.Errorf("agents.defaults.model = %v, want %q", defaults["model"], "routed-model-id")
+	}
+	if defaults["workspace"] != "/workdir" {
+		t.Errorf("agents.defaults.workspace = %v, want /workdir", defaults["workspace"])
+	}
+}
+
+func TestBuildPerTaskOpenclawConfigEmptyModelOmitsKey(t *testing.T) {
+	t.Parallel()
+
+	cfg := buildPerTaskOpenclawConfig(
+		"", false, "", nil, false, "/workdir", nil, false,
+		OpenclawGatewayPin{}, "",
+	)
+	defaults := cfg["agents"].(map[string]any)["defaults"].(map[string]any)
+	if _, present := defaults["model"]; present {
+		t.Errorf("empty model must not emit agents.defaults.model, got %v", defaults["model"])
 	}
 }
 
